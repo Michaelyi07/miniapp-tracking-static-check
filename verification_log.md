@@ -1,4 +1,4 @@
-# Verification Log — trk-lint (#2648)
+# Verification Log — trk-lint 
 
 All commands were run for real on this machine; outputs below are raw.
 No "expected output" wording: every block is the actual captured output.
