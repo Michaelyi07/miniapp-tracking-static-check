@@ -1,6 +1,6 @@
 // Parser-layer tests: in-memory TS snippets -> expected diagnostics.
 import { loadDictionary } from "../src/dictionary";
-import { scan, scanSourceText } from "../src/scanner";
+import { scan, scanRoot, unusedEventDiagnostics, scanSourceText } from "../src/scanner";
 import {
   E_DEPRECATED_EVENT,
   E_UNKNOWN_EVENT,
@@ -52,6 +52,47 @@ describe("parser: track call recognition", () => {
     const { diagnostics, calledEvents } = scanSourceText("b.ts", src, dict);
     expect(diagnostics).toHaveLength(0);
     expect(calledEvents.size).toBe(0);
+  });
+
+  it("recognizes aliased imports: import { track as tr } catches unknown events", () => {
+    const src = `
+      import { track as tr } from "./trk";
+      tr("no_such_event", {});
+    `;
+    const { diagnostics, calledEvents } = scanSourceText("m.ts", src, dict);
+    expect(codes(diagnostics)).toEqual([E_UNKNOWN_EVENT]);
+    // calledEvents is the raw set of literal track-call names (unknown names
+    // included is harmless — the unused diff only matches dictionary names).
+    expect([...calledEvents]).toEqual(["no_such_event"]);
+  });
+
+  it("recognizes const aliasing: const t = track; t(...) catches unknown events", () => {
+    const src = `
+      import { track } from "./trk";
+      const t = track;
+      t("no_such_event", {});
+    `;
+    const { diagnostics } = scanSourceText("n.ts", src, dict);
+    expect(codes(diagnostics)).toEqual([E_UNKNOWN_EVENT]);
+  });
+
+  it("aliased import with a valid event and bad prop key still errors", () => {
+    const src = `
+      import { track as emit } from "./trk";
+      emit("resource_view", { item_id: "x", bogus_key: 1 });
+    `;
+    const { diagnostics } = scanSourceText("o.ts", src, dict);
+    expect(codes(diagnostics)).toEqual([E_UNKNOWN_PROP]);
+  });
+
+  it("non-track same-named locals are not hijacked (import binds only real track)", () => {
+    const src = `
+      import { track } from "./trk";
+      const warn = (m: string) => m;
+      warn("no_such_event");
+    `;
+    const { diagnostics } = scanSourceText("p.ts", src, dict);
+    expect(diagnostics).toHaveLength(0);
   });
 });
 
@@ -171,5 +212,18 @@ describe("scan: unused active events produce warnings (not errors)", () => {
     expect(unusedNames).not.toContain("app_launch");
     expect(unusedNames).not.toContain("resource_view");
     expect(unusedNames).not.toContain("share");
+  });
+
+  it("multi-root scans aggregate called events before the unused diff (no false warnings)", () => {
+    // app/app.ts calls app_launch; pages/faq does not. A per-root diff would
+    // falsely report app_launch for the faq root.
+    const r1 = scanRoot("fixtures/sample-src/pages/faq", dict);
+    const r2 = scanRoot("fixtures/sample-src/app", dict);
+    const called = new Set<string>([...r1.calledEvents, ...r2.calledEvents]);
+    const unused = unusedEventDiagnostics(dict, called).map(
+      (d) => d.message.match(/"([^"]+)"/)?.[1]
+    );
+    expect(unused).not.toContain("app_launch"); // called in the app root
+    expect(unused).not.toContain("faq_ask"); // called in the faq root
   });
 });

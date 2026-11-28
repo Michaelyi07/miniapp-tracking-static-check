@@ -38,6 +38,15 @@ export function loadDictionary(path: string): Dictionary {
     if (!ev || typeof ev.name !== "string") {
       continue;
     }
+    // Fail closed: an unrecognized status value is a dictionary defect,
+    // never silently treated as active.
+    if (ev.status !== "active" && ev.status !== "deprecated") {
+      throw new Error(
+        `event "${ev.name}" has unrecognized status "${String(
+          ev.status
+        )}" (expected "active" or "deprecated") in ${path}`
+      );
+    }
     const status = ev.status === "deprecated" ? "deprecated" : "active";
     events.set(ev.name, { ...ev, status });
   }

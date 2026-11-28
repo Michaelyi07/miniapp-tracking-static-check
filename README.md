@@ -24,10 +24,11 @@ tool only reads local files).
   syntax layer; no type checker needed for call-shape matching) and walks the
   AST with a recursive `ts.forEachChild`.
 - Recognizes `track(...)` calls: the callee is the identifier `track`, a
-  property access with suffix name `track` (`trk.track(...)`,
-  `a?.track(...)`), or an element access with a string-literal argument
-  (`list["track"](...)`). Generic calls `track<T>(...)` are handled
-  (`typeArguments` never shifts `arguments`).
+  **local alias** bound to `track` at the syntax layer (`import { track as tr }`,
+  `const t = track;`), a property access with suffix name `track`
+  (`trk.track(...)`, `a?.track(...)`), or an element access with a
+  string-literal argument (`list["track"](...)`). Generic calls
+  `track<T>(...)` are handled (`typeArguments` never shifts `arguments`).
 - **Event name** (first argument): string literals and
   no-substitution template literals are checked against the dictionary —
   unknown event → error, `deprecated` event → error. Interpolated template
@@ -43,14 +44,16 @@ tool only reads local files).
   (`page_view`, `share`) appearing here is expected.
 - **Exit codes**: any error → 1; warnings only → 0; usage/IO problem → 2.
   `--max-warnings N` optionally fails when warnings exceed N;
-  `--allow-dynamic` downgrades uncheckable dynamic names to warnings.
+  `--allow-dynamic` makes uncheckable dynamic names stop failing the job
+  (they are still printed, and counted in the warnings line).
 
 ### Documented limitations (declared, never hidden)
 
-- Aliased imports (`import { track as tr }`), delegated references
-  (`const t = track; t(...)`) and dynamically generated call sites are not
-  recognized (they produce no false positives, but can be missed — review
-  such code manually).
+- Dynamically generated call sites (the `track` function passed around in
+  non-trivial ways, e.g. stored in an array/object and invoked indirectly)
+  are not recognized — they produce no false positives, but can be missed;
+  review such code manually. Direct aliases (`import { track as tr }`,
+  `const t = track;`) **are** recognized.
 - `typeArguments`-level and value-level (type/range) checks are out of scope;
   trk-lint validates event names and prop keys.
 
@@ -75,6 +78,9 @@ any error is found; warnings-only passes.
 - SDK stub: `fixtures/sample-src/tracking/trk.ts` — `init` / `track` /
   `trackPage` shape aligned with the family SDK; the real transport lands
   with TRK-005/006/007.
+- Member mini-program (S3-MINI): the scanned source tree — pass the real
+  mini-program repository path via `--src` once S3-MINI lands; the sample
+  tree under `fixtures/sample-src/` stands in for it (mock-shaped usage).
 
 ## Verification
 

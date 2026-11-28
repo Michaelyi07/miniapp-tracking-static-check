@@ -3,12 +3,14 @@
 // call-shape matching, per the official Compiler API wiki) and validates every
 // track(...) call against the event dictionary.
 //
-// Recognition rule (documented limitation, per design note): a call is a track
-// call when the callee is the identifier `track`, or a property/element access
-// whose *suffix* name is `track` (covers `trk.track(...)`, `a?.track(...)`,
-// `list["track"](...)`). Aliased imports (`import { track as tr }`) and
-// delegated references (`const t = track; t(...)`) are NOT recognized — this
-// limitation is declared in the README, never silently hidden.
+// Recognition rule (syntax-level import binding resolution): a call is a
+// track call when the callee identifier is `track` itself, a *local alias*
+// bound to `track` (`import { track as tr }`, `const t = track;`), a
+// property/element access whose *suffix* name is `track` (covers
+// `trk.track(...)`, `a?.track(...)`, `list["track"](...)`, and namespace
+// imports `import * as trk; trk.track(...)`). Remaining limitation, declared
+// in the README: dynamically generated call sites (the function passed
+// around in non-trivial ways) are not recognized — never silently hidden.
 //
 // Dynamic event names (identifiers, interpolated template literals) are
 // reported as *uncheckable* errors rather than silently skipped.
@@ -32,6 +34,49 @@ import {
 } from "./types";
 
 const SCAN_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx"]);
+
+/**
+ * Local names bound to `track` in this file, at the syntax layer:
+ * - `import { track } from "..."` / `import { track as tr } from "..."`
+ * - `import track from "..."` (default binding named track)
+ * - `const t = track;` / `let t = track;` / `var t = track;`
+ */
+function collectTrackLocalNames(sf: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const walkForBindings = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause;
+      if (clause) {
+        if (clause.name && clause.name.text === "track") {
+          names.add(clause.name.text);
+        }
+        const named = clause.namedBindings;
+        if (named && ts.isNamedImports(named)) {
+          for (const el of named.elements) {
+            // propertyName = imported name; name = local alias.
+            const importedName = el.propertyName
+              ? el.propertyName.text
+              : el.name.text;
+            if (importedName === "track") {
+              names.add(el.name.text);
+            }
+          }
+        }
+      }
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      ts.isIdentifier(node.initializer) &&
+      node.initializer.text === "track"
+    ) {
+      names.add(node.name.text);
+    }
+    ts.forEachChild(node, walkForBindings);
+  };
+  walkForBindings(sf);
+  return names;
+}
 
 function collectFiles(root: string): string[] {
   const out: string[] = [];
@@ -146,15 +191,24 @@ function schemaAllowsKey(schema: EventSchema | undefined, key: string): boolean 
   return Object.prototype.hasOwnProperty.call(schema.properties, key);
 }
 
+function isTrackCallee(node: ts.CallExpression, localNames: Set<string>): boolean {
+  const expr = node.expression;
+  if (ts.isIdentifier(expr)) {
+    return expr.text === "track" || localNames.has(expr.text);
+  }
+  const suffix = calleeSuffixName(expr);
+  return suffix === "track" || (suffix !== null && localNames.has(suffix));
+}
+
 function checkCall(
   node: ts.CallExpression,
   sf: ts.SourceFile,
   file: string,
   dict: Dictionary,
+  localNames: Set<string>,
   report: (d: Diagnostic) => void
 ): void {
-  const callee = calleeSuffixName(node.expression);
-  if (callee !== "track") {
+  if (!isTrackCallee(node, localNames)) {
     return;
   }
   const p = posOf(sf, node);
@@ -245,12 +299,13 @@ function visit(
   sf: ts.SourceFile,
   file: string,
   dict: Dictionary,
+  localNames: Set<string>,
   report: (d: Diagnostic) => void
 ): void {
   if (ts.isCallExpression(node)) {
-    checkCall(node, sf, file, dict, report);
+    checkCall(node, sf, file, dict, localNames, report);
   }
-  ts.forEachChild(node, (child) => visit(child, sf, file, dict, report));
+  ts.forEachChild(node, (child) => visit(child, sf, file, dict, localNames, report));
 }
 
 export interface ScanResult {
@@ -268,19 +323,14 @@ export function scanSourceText(
   const diagnostics: Diagnostic[] = [];
   const calledEvents = new Set<string>();
   const report = (d: Diagnostic) => diagnostics.push(d);
+  const localNames = collectTrackLocalNames(sf);
 
-  visit(sf, sf, fileName, dict, (d) => {
-    if (d.severity === "uncheckable") {
-      report(d);
-      return;
-    }
-    report(d);
-  });
+  visit(sf, sf, fileName, dict, localNames, report);
 
   // Collect literal names in a second pass so uncheckable calls never pollute
   // the called set (a dynamic name cannot prove an event is "called").
   const collect = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && calleeSuffixName(node.expression) === "track") {
+    if (ts.isCallExpression(node) && isTrackCallee(node, localNames)) {
       const nameArg = node.arguments[0];
       if (ts.isStringLiteral(nameArg) || ts.isNoSubstitutionTemplateLiteral(nameArg)) {
         calledEvents.add(nameArg.text);
@@ -293,7 +343,8 @@ export function scanSourceText(
   return { diagnostics, calledEvents };
 }
 
-export function scan(root: string, dict: Dictionary): ScanResult {
+/** Scan one root WITHOUT the unused-event diff (call-level diagnostics only). */
+export function scanRoot(root: string, dict: Dictionary): ScanResult {
   const diagnostics: Diagnostic[] = [];
   const called = new Set<string>();
 
@@ -306,7 +357,19 @@ export function scan(root: string, dict: Dictionary): ScanResult {
     }
   }
 
-  // Dictionary active events never called in code -> warning (not an error).
+  return { diagnostics, calledEvents: called };
+}
+
+/**
+ * Dictionary active events never called in code -> warning (not an error).
+ * Applied ONCE over the aggregate of all scanned roots (multi-root CLI runs
+ * must not produce per-root false "never called" warnings).
+ */
+export function unusedEventDiagnostics(
+  dict: Dictionary,
+  called: Set<string>
+): Diagnostic[] {
+  const diagnostics: Diagnostic[] = [];
   for (const name of dict.activeNames) {
     if (!called.has(name)) {
       diagnostics.push({
@@ -319,6 +382,15 @@ export function scan(root: string, dict: Dictionary): ScanResult {
       });
     }
   }
+  return diagnostics;
+}
 
-  return { diagnostics, calledEvents: called };
+/** Convenience single-root scan including the unused-event diff. */
+export function scan(root: string, dict: Dictionary): ScanResult {
+  const r = scanRoot(root, dict);
+  const diagnostics = [
+    ...r.diagnostics,
+    ...unusedEventDiagnostics(dict, r.calledEvents),
+  ];
+  return { diagnostics, calledEvents: r.calledEvents };
 }

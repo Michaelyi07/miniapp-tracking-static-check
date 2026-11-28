@@ -74,3 +74,47 @@ warning  (dictionary)  active dictionary event "page_view" is never called in th
 trk-lint: 0 error(s), 10 warning(s)
 ```
 Exit code: 0. Warnings never fail the build.
+
+## 5. Fix round after independent review (same day)
+
+An independent-context review found one BLOCKER (aliased-import track calls
+were silently missed, e.g. `import { track as tr }` + `tr("no_such_event", {})`
+exited 0), one MAJOR (with multiple `--src` roots the unused-event diff was
+computed per root, producing false "never called" warnings for events called
+in another root) and several MINOR items. Fixes applied (same commit as this
+push): syntax-level import-binding and `const t = track` alias resolution in
+`src/scanner.ts` (`collectTrackLocalNames`); unused-event diff aggregated
+once across all roots (`scanRoot` + `unusedEventDiagnostics`, wired in
+`src/cli.ts`); `--allow-dynamic` counting fixed; unknown dictionary status
+values fail closed (`src/dictionary.ts`); README wording and S3-MINI
+integration-point row updated.
+
+Re-verification (real commands, raw results):
+
+```
+$ npx tsc --noEmit
+(exit 0, no output)
+
+$ npx jest
+Test Suites: 3 passed, 3 total
+Tests:       31 passed, 31 total
+```
+
+31 tests (was 26; +5 covering aliased imports / const aliasing / multi-root
+aggregation). Probe scenarios from the review re-run for real:
+
+```
+# aliased-import probe: temporary file with
+#   import { track as tr } from "./trk"; tr("no_such_event", {});
+$ npx ts-node src/cli.ts --dict fixtures/event_dictionary.yaml --src fixtures/sample-src
+error  ...probe_alias.ts:2:1  unknown event "no_such_event" (not in the dictionary)  (E-UNKNOWN-EVENT)
+trk-lint: 6 error(s), 7 warning(s)   # exit code 1 — no longer silently missed
+
+# multi-root probe:
+$ npx ts-node src/cli.ts --dict fixtures/event_dictionary.yaml --src fixtures/sample-src/pages/faq --src fixtures/sample-src/app
+# W-UNUSED-EVENT lines mentioning "app_launch": 0 (was 1 false warning before the fix)
+```
+
+Final sample scan after fixes: `trk-lint: 5 error(s), 7 warning(s)` — the
+12 diagnostic lines are identical to section 3 above.
+
