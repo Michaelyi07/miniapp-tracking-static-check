@@ -1,0 +1,239 @@
+# Event dictionary — TRK-001 stub (fictional data only)
+# Structure per the platform's dictionary convention:
+#   name / description / trigger / page / auto_collected /
+#   props: JSON Schema / owner / version / status: active|deprecated
+version: 1
+events:
+  app_launch:
+    name: app_launch
+    description: "Member opened the mini-program (cold or warm start)."
+    trigger: "on app launch"
+    page: "-"
+    auto_collected: true
+    props:
+      type: object
+      properties:
+        scene:
+          type: string
+          description: "Entry scene value."
+        cold_start:
+          type: boolean
+          description: "true on cold start."
+      required: [scene]
+    owner: "tracking-team"
+    version: 3
+    status: active
+
+  page_view:
+    name: page_view
+    description: "A page became visible."
+    trigger: "on page show"
+    page: "all pages"
+    auto_collected: true
+    props:
+      type: object
+      properties:
+        route:
+          type: string
+        prev_route:
+          type: [string, "null"]
+      required: [route]
+    owner: "tracking-team"
+    version: 2
+    status: active
+
+  resource_view:
+    name: resource_view
+    description: "Member opened a resource detail page."
+    trigger: "on resource detail show"
+    page: "pages/resource/detail"
+    auto_collected: false
+    props:
+      type: object
+      properties:
+        item_id:
+          type: string
+        from:
+          type: string
+          enum: [hall, search, share, profile]
+      required: [item_id]
+    owner: "resource-team"
+    version: 1
+    status: active
+
+  resource_publish:
+    name: resource_publish
+    description: "Member published a resource."
+    trigger: "on publish submit success"
+    page: "pages/resource/publish"
+    auto_collected: false
+    props:
+      type: object
+      properties:
+        item_id:
+          type: string
+        kind:
+          type: string
+          enum: [supply, demand]
+      required: [item_id, kind]
+    owner: "resource-team"
+    version: 1
+    status: active
+
+  connect_request:
+    name: connect_request
+    description: "Member requested a connection for a resource."
+    trigger: "on connect button tap"
+    page: "pages/resource/detail"
+    auto_collected: false
+    props:
+      type: object
+      properties:
+        item_id:
+          type: string
+      required: [item_id]
+    owner: "resource-team"
+    version: 1
+    status: active
+
+  event_view:
+    name: event_view
+    description: "Member opened an industry event detail page."
+    trigger: "on event detail show"
+    page: "pages/event/detail"
+    auto_collected: false
+    props:
+      type: object
+      properties:
+        event_id:
+          type: string
+      required: [event_id]
+    owner: "events-team"
+    version: 1
+    status: active
+
+  event_register:
+    name: event_register
+    description: "Member registered for an industry event."
+    trigger: "on register submit success"
+    page: "pages/event/detail"
+    auto_collected: false
+    props:
+      type: object
+      properties:
+        event_id:
+          type: string
+        signup_state:
+          type: string
+          enum: [registered, waitlist]
+      required: [event_id, signup_state]
+    owner: "events-team"
+    version: 1
+    status: active
+
+  event_checkin:
+    name: event_checkin
+    description: "Member checked in at an industry event."
+    trigger: "on checkin scan"
+    page: "pages/event/checkin"
+    auto_collected: false
+    props:
+      type: object
+      properties:
+        event_id:
+          type: string
+        method:
+          type: string
+          enum: [qr, manual]
+      required: [event_id, method]
+    owner: "events-team"
+    version: 1
+    status: active
+
+  faq_ask:
+    name: faq_ask
+    description: "Member asked a question in the FAQ assistant."
+    trigger: "on question submit"
+    page: "pages/faq/index"
+    auto_collected: false
+    props:
+      type: object
+      properties:
+        question_len:
+          type: integer
+          minimum: 0
+        hit_faq:
+          type: boolean
+      required: [question_len, hit_faq]
+    owner: "kb-team"
+    version: 1
+    status: active
+
+  faq_feedback:
+    name: faq_feedback
+    description: "Member rated a FAQ answer."
+    trigger: "on feedback tap"
+    page: "pages/faq/index"
+    auto_collected: false
+    props:
+      type: object
+      properties:
+        answer_id:
+          type: string
+        useful:
+          type: boolean
+      required: [answer_id, useful]
+    owner: "kb-team"
+    version: 1
+    status: active
+
+  share:
+    name: share
+    description: "Member shared a page."
+    trigger: "on share menu action"
+    page: "all pages"
+    auto_collected: true
+    props:
+      type: object
+      properties:
+        page:
+          type: string
+        target_type:
+          type: string
+          enum: [resource, event, faq]
+        target_id:
+          type: [string, "null"]
+      required: [page]
+    owner: "tracking-team"
+    version: 2
+    status: active
+
+  auth_success:
+    name: auth_success
+    description: "Member completed enterprise certification."
+    trigger: "on certification approved"
+    page: "pages/auth/result"
+    auto_collected: false
+    props:
+      type: object
+      properties: {}
+    owner: "auth-team"
+    version: 1
+    status: deprecated
+    deprecated_reason: "replaced by auth_success_v2 (dictionary-only; do not use in new code)"
+
+  event_survey_submit:
+    name: event_survey_submit
+    description: "Member submitted a post-event survey."
+    trigger: "on survey submit success"
+    page: "pages/event/survey"
+    auto_collected: false
+    props:
+      type: object
+      properties:
+        event_id:
+          type: string
+      required: [event_id]
+    owner: "events-team"
+    version: 1
+    status: active
